@@ -5,7 +5,7 @@ const {
   deleteStudentById,
 } = require("../models/student.model");
 
-
+// Get all students
 const getStudents = async (req, res) => {
   try {
     const students = await getAllStudents();
@@ -25,7 +25,7 @@ const getStudents = async (req, res) => {
   }
 };
 
-
+// Get student by ID
 const getStudent = async (req, res) => {
   try {
     const student = await getStudentById(req.params.id);
@@ -51,7 +51,7 @@ const getStudent = async (req, res) => {
   }
 };
 
-
+// Update student
 const updateStudent = async (req, res) => {
   try {
     const studentId = req.params.id;
@@ -73,45 +73,6 @@ const updateStudent = async (req, res) => {
       });
     }
 
-const deleteStudent = async (req, res) => {
-  try {
-    const studentId = req.params.id;
-
-    // Check student exists
-    const student = await getStudentById(studentId);
-
-    if (!student) {
-      return res.status(404).json({
-        success: false,
-        message: "Student not found",
-      });
-    }
-
-    // Delete student
-    const deleted = await deleteStudentById(studentId);
-
-    if (!deleted) {
-      return res.status(400).json({
-        success: false,
-        message: "Student could not be deleted",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Student deleted successfully",
-    });
-  } catch (error) {
-    console.error("Delete student error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
-  }
-};
-
-
     const student = await getStudentById(studentId);
 
     if (!student) {
@@ -129,6 +90,13 @@ const deleteStudent = async (req, res) => {
       department,
       admission_date,
     });
+
+    if (!updated) {
+      return res.status(400).json({
+        success: false,
+        message: "Student could not be updated",
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -151,9 +119,47 @@ const deleteStudent = async (req, res) => {
   }
 };
 
+// Delete student
+const deleteStudent = async (req, res) => {
+  try {
+    const studentId = req.params.id;
 
+    const student = await getStudentById(studentId);
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found",
+      });
+    }
+
+    const deleted = await deleteStudentById(studentId);
+
+    if (!deleted) {
+      return res.status(400).json({
+        success: false,
+        message: "Student could not be deleted",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Student and associated account deleted successfully",
+    });
+  } catch (error) {
+    console.error("Delete student error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+// Export controllers
 module.exports = {
   getStudents,
   getStudent,
   updateStudent,
+  deleteStudent,
 };

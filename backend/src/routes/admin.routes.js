@@ -7,6 +7,7 @@ const {
   getStudents,
   getStudent,
   updateStudent,
+  deleteStudent,
 } = require("../controllers/admin.controller");
 
 // All routes require Admin login

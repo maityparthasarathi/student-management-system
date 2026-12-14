@@ -44,6 +44,7 @@ const getMyProfile = async (req, res) => {
 // ===================================
 // UPDATE MY PROFILE
 // ===================================
+
 const updateMyProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -61,29 +62,33 @@ const updateMyProfile = async (req, res) => {
       confirmPassword,
     } = req.body;
 
-    // 1. Validate required fields
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      !roll_no ||
-      typeof email !== "string" ||
-      !email.trim() ||
-      typeof phone !== "string" ||
-      !phone.trim() ||
-      typeof department !== "string" ||
-      !department.trim() ||
-      !admission_date
-    ) {
+    // 1. Check whether at least one field is provided
+    const profileFields = [
+      "name",
+      "roll_no",
+      "email",
+      "phone",
+      "department",
+      "admission_date",
+    ];
+
+    const hasProfileUpdate = profileFields.some(
+      (field) => req.body[field] !== undefined,
+    );
+
+    const changingPassword =
+      currentPassword !== undefined ||
+      newPassword !== undefined ||
+      confirmPassword !== undefined;
+
+    if (!hasProfileUpdate && !changingPassword) {
       return res.status(400).json({
         success: false,
-        message: "All profile fields are required",
+        message: "Please provide at least one field to update",
       });
     }
 
-    // 2. Normalize email
-    const normalizedEmail = email.trim().toLowerCase();
-
-    // 3. Check student exists
+    // 2. Check student exists
     const student = await studentModel.getStudentById(studentId);
 
     if (!student) {
@@ -93,7 +98,72 @@ const updateMyProfile = async (req, res) => {
       });
     }
 
-    // 4. Check duplicate email
+    // 3. Validate only provided fields
+    if (name !== undefined && (typeof name !== "string" || !name.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid name",
+      });
+    }
+
+    if (
+      roll_no !== undefined &&
+      (roll_no === null || !roll_no.toString().trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid roll number",
+      });
+    }
+
+    if (email !== undefined && (typeof email !== "string" || !email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid email",
+      });
+    }
+
+    if (phone !== undefined && (typeof phone !== "string" || !phone.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid phone number",
+      });
+    }
+
+    if (
+      department !== undefined &&
+      (typeof department !== "string" || !department.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid department",
+      });
+    }
+
+    if (admission_date !== undefined && !admission_date) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admission date",
+      });
+    }
+
+    // 4. Keep old values if fields are not provided
+    const normalizedEmail =
+      email !== undefined ? email.trim().toLowerCase() : student.email;
+
+    const updatedStudent = {
+      name: name !== undefined ? name.trim() : student.name,
+      roll_no:
+        roll_no !== undefined ? roll_no.toString().trim() : student.roll_no,
+      email: normalizedEmail,
+      phone: phone !== undefined ? phone.trim() : student.phone,
+      department:
+        department !== undefined ? department.trim() : student.department,
+      admission_date:
+        admission_date !== undefined ? admission_date : student.admission_date,
+    };
+
+    // 5. Check duplicate email
     const existingUser = await findUserByEmail(normalizedEmail);
 
     if (existingUser && existingUser.id !== userId) {
@@ -103,9 +173,7 @@ const updateMyProfile = async (req, res) => {
       });
     }
 
-    // 5. Password change
-    const changingPassword = currentPassword || newPassword || confirmPassword;
-
+    // 6. Password change
     let hashedPassword = null;
 
     if (changingPassword) {
@@ -154,15 +222,11 @@ const updateMyProfile = async (req, res) => {
       hashedPassword = await bcrypt.hash(newPassword, 10);
     }
 
-    // 6. Update students table
-    const updatedRows = await studentModel.updateStudentById(studentId, {
-      name: name.trim(),
-      roll_no: roll_no.toString().trim(),
-      email: normalizedEmail,
-      phone: phone.trim(),
-      department: department.trim(),
-      admission_date,
-    });
+    // 7. Update students table
+    const updatedRows = await studentModel.updateStudentById(
+      studentId,
+      updatedStudent,
+    );
 
     if (!updatedRows) {
       return res.status(400).json({
@@ -171,10 +235,10 @@ const updateMyProfile = async (req, res) => {
       });
     }
 
-    // 7. Update users table email
+    // 8. Update users table email
     await updateUserEmail(userId, normalizedEmail);
 
-    // 8. Update password if requested
+    // 9. Update password if requested
     if (hashedPassword) {
       await updateUserPassword(userId, hashedPassword);
     }
@@ -199,6 +263,7 @@ const updateMyProfile = async (req, res) => {
     });
   }
 };
+
 
 // ===================================
 // EXPORT

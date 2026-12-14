@@ -1,6 +1,8 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
+const db = require("../config/db");
+
 const { createStudent } = require("../models/student.model");
 const { findUserByEmail, createUser } = require("../models/user.model");
 
@@ -9,6 +11,9 @@ const { sendRegistrationEmail } = require("../config/mail");
 
 // Register student
 const register = async (req, res) => {
+  let connection;
+  let transactionStarted = false;
+
   try {
     const {
       name,
@@ -20,7 +25,7 @@ const register = async (req, res) => {
       password,
     } = req.body;
 
-    // 1. Validate data
+    // Validate registration data
     const { isValid, errors } = validateRegister(req.body);
 
     if (!isValid) {
@@ -30,7 +35,6 @@ const register = async (req, res) => {
       });
     }
 
-    // 2. Check required academic details
     if (!roll_no || !department || !admission_date) {
       return res.status(400).json({
         success: false,
@@ -38,8 +42,9 @@ const register = async (req, res) => {
       });
     }
 
-    // 3. Check duplicate email
-    const existingUser = await findUserByEmail(email);
+    // Check existing email
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await findUserByEmail(normalizedEmail);
 
     if (existingUser) {
       return res.status(409).json({
@@ -48,44 +53,84 @@ const register = async (req, res) => {
       });
     }
 
-    // 4. Hash password
+    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // 5. Create student
-    const studentId = await createStudent({
-      name,
-      roll_no,
-      email,
-      phone,
-      department,
-      admission_date,
-    });
+    // Get database connection
+    connection = await db.getConnection();
 
-    // 6. Create user account
-    await createUser({
-      student_id: studentId,
-      email,
-      password: hashedPassword,
-    });
+    // Start transaction
+    await connection.beginTransaction();
+    transactionStarted = true;
 
-    // 7. Send confirmation email
+    // Create student
+    const studentId = await createStudent(
+      {
+        name,
+        roll_no,
+        email: normalizedEmail,
+        phone,
+        department,
+        admission_date,
+      },
+      connection,
+    );
+
+    // Create user account
+    await createUser(
+      {
+        student_id: studentId,
+        email: normalizedEmail,
+        password: hashedPassword,
+      },
+      connection,
+    );
+
+    // Save both records permanently
+    await connection.commit();
+    transactionStarted = false;
+
+    // Release connection
+    connection.release();
+    connection = null;
+
+    // Send registration email
     let emailSent = false;
 
     try {
-      await sendRegistrationEmail(email, name);
+      await sendRegistrationEmail(normalizedEmail, name);
       emailSent = true;
     } catch (emailError) {
       console.error("Email error:", emailError.message);
     }
 
-    // 8. Send API response
     return res.status(201).json({
       success: true,
       message: "Registration successful",
       emailSent,
     });
   } catch (error) {
+    // Rollback if transaction fails
+    if (connection) {
+      if (transactionStarted) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error("Rollback error:", rollbackError.message);
+        }
+      }
+
+      connection.release();
+    }
+
     console.error("Registration error:", error);
+
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        success: false,
+        message: "Email or roll number already exists",
+      });
+    }
 
     return res.status(500).json({
       success: false,
@@ -99,7 +144,6 @@ const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // 1. Check required fields
     if (!email || !password) {
       return res.status(400).json({
         success: false,
@@ -107,7 +151,6 @@ const login = async (req, res) => {
       });
     }
 
-    // 2. Find user by email
     const user = await findUserByEmail(email.trim().toLowerCase());
 
     if (!user) {
@@ -117,7 +160,6 @@ const login = async (req, res) => {
       });
     }
 
-    // 3. Compare password
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
@@ -127,7 +169,6 @@ const login = async (req, res) => {
       });
     }
 
-    // 4. Generate JWT token
     const token = jwt.sign(
       {
         id: user.id,
@@ -135,10 +176,11 @@ const login = async (req, res) => {
         role: user.role,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "1d" },
+      {
+        expiresIn: "1d",
+      },
     );
 
-    // 5. Send response
     return res.status(200).json({
       success: true,
       message: "Login successful",
@@ -160,4 +202,7 @@ const login = async (req, res) => {
   }
 };
 
-module.exports = { register, login };
+module.exports = {
+  register,
+  login,
+};

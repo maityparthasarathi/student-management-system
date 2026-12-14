@@ -8,13 +8,13 @@ const findUserByEmail = async (email) => {
 };
 
 // Create new user
-const createUser = async (userData) => {
+const createUser = async (userData, connection = db) => {
   const { student_id, email, password } = userData;
 
-  const [result] = await db.query(
+  const [result] = await connection.query(
     `INSERT INTO users (student_id, email, password)
-         VALUES (?, ?, ?)`,
-    [student_id, email, password],
+     VALUES (?, ?, ?)`,
+    [student_id, email, password]
   );
 
   return result.insertId;
